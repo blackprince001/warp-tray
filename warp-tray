@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+
+GI_TYPELIB_PATH = os.path.expanduser("~/.local/lib/girepository-1.0")
+os.environ.setdefault("GI_TYPELIB_PATH", GI_TYPELIB_PATH)
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+from gi.repository import Gtk, AyatanaAppIndicator3, GLib
+
+
+def warp(*args):
+    return subprocess.run(
+        ["warp-cli", "--json", *args],
+        capture_output=True, text=True, timeout=10,
+    )
+
+
+def is_connected():
+    r = warp("status")
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout).get("status") == "Connected"
+    except (json.JSONDecodeError, KeyError):
+        return None
+
+
+def build_menu():
+    connected = is_connected()
+    label = "Disconnect" if connected else "Connect"
+
+    menu = Gtk.Menu()
+
+    toggle_item = Gtk.MenuItem(label=label)
+    toggle_item.connect("activate", toggle)
+    menu.append(toggle_item)
+
+    menu.append(Gtk.SeparatorMenuItem())
+
+    quit_item = Gtk.MenuItem(label="Quit")
+    quit_item.connect("activate", quit_app)
+    menu.append(quit_item)
+
+    menu.show_all()
+    return menu
+
+
+def update_menu(indicator):
+    menu = build_menu()
+    indicator.set_menu(menu)
+
+
+def toggle(_widget):
+    connected = is_connected()
+    action = "disconnect" if connected else "connect"
+    warp(action)
+    update_menu(indicator)
+
+
+def quit_app(_widget):
+    Gtk.main_quit()
+
+
+def get_icon_path(connected):
+    icon_dir = os.path.expanduser("~/.local/share/warp-tray")
+    os.makedirs(icon_dir, exist_ok=True)
+    filename = "connected.png" if connected else "disconnected.png"
+    path = os.path.join(icon_dir, filename)
+
+    if not os.path.exists(path):
+        from PIL import Image, ImageDraw
+        size = 64
+        im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(im)
+        cx, cy = size // 2, size // 2
+        r = 20
+        if connected:
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(0, 180, 100, 255))
+            draw.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=(255, 255, 255, 255))
+        else:
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(160, 160, 160, 255))
+            draw.line([cx - 10, cy - 10, cx + 10, cy + 10], fill=(255, 255, 255, 255), width=4)
+            draw.line([cx - 10, cy + 10, cx + 10, cy - 10], fill=(255, 255, 255, 255), width=4)
+        im.save(path)
+    return path
+
+
+indicator = None
+
+
+def main():
+    global indicator
+    Gtk.init(None)
+
+    connected = is_connected()
+    icon_path = get_icon_path(connected)
+
+    indicator = AyatanaAppIndicator3.Indicator.new(
+        "warp-tray",
+        icon_path,
+        AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS,
+    )
+    indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+    indicator.set_menu(build_menu())
+
+    GLib.timeout_add_seconds(30, poll_status)
+    Gtk.main()
+
+
+def poll_status():
+    connected = is_connected()
+    icon_path = get_icon_path(connected)
+    indicator.set_icon(icon_path)
+    update_menu(indicator)
+    return True
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=WARP Tray
+Comment=Toggle Cloudflare WARP from system tray
+Exec=env GI_TYPELIB_PATH=$HOME/.local/lib/girepository-1.0 $HOME/.local/bin/warp-tray
+Terminal=false
+Categories=Network;
+X-GNOME-Autostart-enabled=true
